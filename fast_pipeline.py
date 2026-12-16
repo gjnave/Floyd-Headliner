@@ -90,7 +90,8 @@ class FastQwenImage21Pipeline(QwenImage21Pipeline):
             num_images_per_prompt,
         )
         cached = getattr(self, "_prompt_cache", None)
-        if prompt_embeds is None and cached is not None and cached[0] == key:
+        can_reuse = prompt_embeds is None and prompt_embeds_mask is None and image_pad_mask is None
+        if can_reuse and cached is not None and cached[0] == key:
             self.prompt_cache_hit = True
             return copy_tensors(cached[1], device)
         self.prompt_cache_hit = False
@@ -105,7 +106,7 @@ class FastQwenImage21Pipeline(QwenImage21Pipeline):
                 prompt, image, device, num_images_per_prompt,
                 prompt_embeds, prompt_embeds_mask, image_pad_mask,
             )
-            if prompt_embeds is None:
+            if can_reuse:
                 # Preserve all three values, including the image-token mask.
                 self._prompt_cache = (key, copy_tensors(result, "cpu"))
             return result

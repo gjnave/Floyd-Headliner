@@ -1,4 +1,4 @@
-![Floyd Headliner — Likeness Transfer](assets/floydheadliner.png)
+[![Floyd Headliner — Likeness Transfer](assets/floydheadliner.png)](https://getgoingfast.pro/tools/floydheadliner/)
 
 # Floyd Headliner — Likeness Transfer
 
@@ -12,7 +12,7 @@ For walkthroughs and updates, visit
 Settings includes **Release models / free GPU memory** and **Stop server**.
 Release unloads both inference engines while keeping the app and phone link open.
 The next generation reloads models automatically. Stop server asks for confirmation
-and requires restarting 2-START-Floyd-Headliner.bat on the local PC. Finish active
+and requires restarting the Python application on the local PC. Finish active
 generation first. The release button is also available on Likeness Transfer.
 
 Floyd Headliner is a local Windows likeness-transfer app: provide a **body reference**
@@ -66,14 +66,14 @@ For manual source setup, use Windows 64-bit with a current NVIDIA driver. Instal
    uv pip install --python .venv\Scripts\python.exe -r requirements.txt
    ```
 
-3. Download and verify the app's pinned upstream model files:
+3. Start the GUI with `.venv\Scripts\python.exe app.py`. Open Settings and choose Fast core for the INT8 workflow with both adapters. Restart after downloading or switching profiles. To also install the standalone engine manually, download both sets in the terminal as follows.
 
    ```bat
    .venv\Scripts\python.exe download_models.py
    .venv\Scripts\python.exe download_fast_models.py
    ```
 
-4. Start the app (or double-click `run.bat`):
+4. Start the app:
 
    ```bat
    .venv\Scripts\python.exe app.py
@@ -89,7 +89,7 @@ environment and select the smaller six-step Viggle adapter before starting:
 ```
 
 The [Quick Setup Helper](https://getgoingfast.pro/tools/floydheadliner) offers
-this choice during installation. The low-VRAM mode quantizes the existing Qwen
+this choice in Settings. The low-VRAM mode quantizes the existing Qwen
 transformer and text encoder to 4-bit NF4 at load time, uses component CPU
 offload and Viggle's rank-128 six-step LoRA. It still downloads the same roughly
 35 GB Qwen base checkpoint. Switching profiles preserves already downloaded

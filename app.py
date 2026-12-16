@@ -612,10 +612,10 @@ def check_for_updates() -> tuple[str, bool]:
         installed_number = parse_release_version(installed)
     except (OSError, ValueError):
         return (f"Update available ({latest}). This installation has no version marker; "
-                "close the app and run 3-UPDATE-Floyd-Headliner.bat."), True
+                "close the app and run update.bat from the latest member ZIP."), True
     if latest_number > installed_number:
         return (f"Update available: {installed} → {latest}. "
-                "Close the app and run 3-UPDATE-Floyd-Headliner.bat."), True
+                "Close the app and run update.bat from the latest member ZIP."), True
     return f"Up to date (installed {installed}).", False
 
 
@@ -652,19 +652,25 @@ def available_startup_profiles() -> list[str]:
 
 
 def select_startup_profile(requested=None) -> bool:
+    from core_runtime import available
     profiles = available_startup_profiles()
+    if available() and "standard" not in profiles:
+        profiles.insert(0, "standard")
     labels = {"standard": "Standard (24 GB)", "low-vram": "Low VRAM (16 GB target)",
               "low-vram-12gb": "Experimental 12 GB (reduced detail)"}
     if not profiles:
-        print("No complete model set found. Run the installer to finish the model downloads.")
-        return False
+        if requested:
+            print("Open without --profile and download the requested mode in Settings.")
+            return False
+        os.environ["FLOYD_HEADLINER_PROFILE"] = "standard"
+        return True
     try:
         current = model_profile()
     except RuntimeError:
         current = "standard"
     selected = requested or os.environ.get("FLOYD_HEADLINER_PROFILE")
     if selected is not None and selected not in profiles:
-        print(f"Models for {selected!r} are not installed. Run the installer for that mode first.")
+        print(f"Models for {selected!r} are not installed. Choose that mode in Settings first.")
         return False
     if selected is None:
         default = current if current in profiles else profiles[0]
@@ -754,7 +760,7 @@ def _load_pipeline():
         if missing:
             names = "\n".join(f"- {path}" for path in missing)
             raise RuntimeError(
-                "Required model files are missing. Run 1-INSTALL-Floyd-Headliner.bat first:\n" + names
+                "Required model files are missing. Open Settings and download the standalone model first:\n" + names
             )
 
         import torch
@@ -966,6 +972,7 @@ def run_swap(
     width, height = calculate_working_size(body, working_megapixels)
     used_seed = random.randint(0, 2**63 - 1) if randomize_seed else int(seed)
 
+    release_core_models()
     with _PIPELINE_LOCK:
         started = time.perf_counter()
         from server_controls import ensure_running
@@ -1152,6 +1159,40 @@ def build_likeness_ui(gr):
     return body, selected_only, last_result, send_to_inpaint, body_original
 
 
+_download_guard = threading.Lock()
+MODEL_CHOICES = ["Fast core", "Standard + Fast core", "Low VRAM", "Experimental 12 GB"]
+
+
+def get_models(choice):
+    if choice not in MODEL_CHOICES:
+        raise ValueError("Unknown model set.")
+    if not _download_guard.acquire(False):
+        raise RuntimeError("Another download is already running.")
+    try:
+        import download_models as dm
+        import download_fast_models as fm
+        MODELS_DIR.mkdir(exist_ok=True)
+        profile = ("standard", "standard", "low-vram", "low-vram-12gb")[MODEL_CHOICES.index(choice)]
+        if choice == MODEL_CHOICES[0]:
+            yield "Checking the two likeness adapters…"
+            LORA_DIR.mkdir(exist_ok=True)
+            for spec in (dm.BFS_LORA, dm.STANDARD_TURBO_LORA):
+                dm.download_lora(*spec)
+        else:
+            yield "Preparing the standalone model. Follow progress in the console."
+            subprocess.run([sys.executable, str(APP_DIR / "download_models.py"), "--profile", profile], check=True)
+        if profile == "standard":
+            yield "Checking the INT8 model, text encoder and VAE. See the console for progress."
+            if fm.main():
+                raise RuntimeError("Verification failed.")
+        PROFILE_FILE.write_text(profile + "\n", encoding="utf-8")
+        yield "Ready. Stop the server and reopen the app to activate this model set."
+    except Exception as exc:
+        yield f"Download failed. {exc} Check the console and retry."
+    finally:
+        _download_guard.release()
+
+
 def build_ui():
     import gradio as gr
     from upload_safety import install_upload_fix
@@ -1186,11 +1227,11 @@ def build_ui():
             def check_updates_ui():
                 message, available = check_for_updates()
                 if available:
-                    gr.Info("Update available. Close Floyd Headliner, then run 3-UPDATE-Floyd-Headliner.bat.")
+                    gr.Info("Update available. Close Floyd Headliner, then run update.bat from the latest member ZIP.")
                 return message, gr.update(interactive=available)
 
             def show_update_instructions():
-                message = "Close Floyd Headliner, run 3-UPDATE-Floyd-Headliner.bat, then start the app again."
+                message = "Close Floyd Headliner, run update.bat from the latest member ZIP, then start the app again."
                 gr.Info(message)
                 return message
 
@@ -1205,6 +1246,12 @@ def build_ui():
                     (inpaint_input, inpaint_result, send_to_likeness,
                      inpaint_reset_outputs, clear_inpaint_result) = build_inpaint_ui(gr, sys.modules[__name__])
                 with gr.Tab("Settings", id="settings"):
+                    with gr.Accordion("Models", open=True):
+                        gr.Markdown("Choose Fast core for likeness transfer and inpainting (about 19 GB). Standard adds the standalone base model (about 35 GB more). Lower-memory profiles use the standalone model with a smaller adapter. Restart after a download.")
+                        model_set = gr.Radio(MODEL_CHOICES, value=MODEL_CHOICES[0], label="Model set")
+                        model_result = gr.Markdown()
+                        gr.Button("Download and verify models", variant="primary").click(
+                            get_models, inputs=model_set, outputs=model_result, api_name=False)
                     add_server_controls(SERVER_CONTROLS)
                     with gr.Accordion("Network access", open=True):
                         gr.Markdown("Choose where Headliner can be opened. Changes take effect after restarting the server. "
@@ -1393,6 +1440,7 @@ def main() -> int:
                     webbrowser.open(url)
                 return 0
 
+    MODELS_DIR.mkdir(exist_ok=True)
     if not select_startup_profile(args.profile):
         return 1
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

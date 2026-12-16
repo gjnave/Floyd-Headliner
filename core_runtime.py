@@ -67,7 +67,7 @@ class Worker:
         if not inpaint_available():
             raise RuntimeError(
                 "App-local Qwen core needs its bundled inference modules and model files. "
-                "Run the standard installer or updater if they are missing."
+                "Use Settings to download Fast core if they are missing."
             )
         output_dir.mkdir(parents=True, exist_ok=True)
         self.log = (output_dir / "fast-core-worker.log").open("a", encoding="utf-8")
@@ -92,7 +92,11 @@ class Worker:
         with self.lock:
             from server_controls import ensure_running
             ensure_running()
-            self.start(output_dir)
+            try:
+                self.start(output_dir)
+            except Exception:
+                self.stop()
+                raise
             try:
                 self.process.stdin.write(json.dumps(payload) + "\n")
                 self.process.stdin.flush()
@@ -104,6 +108,7 @@ class Worker:
                     f"Fast-core worker stopped or timed out. See {output_dir / 'fast-core-worker.log'}"
                 ) from error
             if not answer.get("ok"):
+                self.stop()
                 raise RuntimeError(answer.get("error", "Fast-core generation failed."))
             return answer
 
@@ -160,7 +165,7 @@ def run_inpaint(runtime, original: Image.Image, prompt: str, seed: int,
     """Edit one image with the app-local Qwen core and no LoRA adapters."""
     if not inpaint_available():
         raise RuntimeError(
-            "Inpaint needs the app-local Qwen core models. Run the standard installer "
+            "Inpaint needs the app-local Qwen core models. Use Settings to download Fast core "
             "or updater to download the missing files."
         )
     started = time.perf_counter()

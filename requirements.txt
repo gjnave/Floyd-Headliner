@@ -15,3 +15,4 @@ comfy-kitchen==0.2.35
 comfy-aimdo==0.5.5
 blake3>=1,<2
 av>=17,<19
+bitsandbytes==0.50.2
